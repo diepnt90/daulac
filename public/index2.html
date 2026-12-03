@@ -162,7 +162,7 @@ textarea{width:100%;min-height:300px;border:1px solid var(--line);background:var
   <section id="tab-ed" hidden>
     <div class="panel">
       <h2>Bài toán</h2>
-      <p class="note">Mỗi lần học là 10 bài toán (theo “Số câu mỗi lần học” trong tab Cài đặt, mặc định 10). Bài toán sinh ngẫu nhiên đúng kiểu trang chính math.nomzom.lol, không còn bài mẫu nào khác: không còn Số, Đếm hình, Chữ cái hay Đánh vần.</p>
+      <p class="note">Mỗi lần học là 10 bài toán (theo “Số câu mỗi lần học” trong tab Cài đặt, mặc định 10). Bài toán sinh ngẫu nhiên đúng kiểu trang chính math.nomzom.lol, không còn bài mẫu nào khác: không còn Số, Đếm hình, Chữ cái hay Đánh vần. Trả lời sai 1 câu sẽ tự thêm 5 câu vào bài học.</p>
       <p class="note">Dạng bài đang chọn: <b id="mathTypeCurrent"></b> · đổi dạng bài ở tab Cài đặt.</p>
       <div class="row" style="margin-top:10px"><button class="btn small primary" data-try="toan">Thử trên TV</button><span class="note">Thử nhanh 3 câu; vào Chạy thử rồi bấm “Chơi và học” để học đủ 10 câu.</span></div>
     </div>
@@ -173,7 +173,8 @@ textarea{width:100%;min-height:300px;border:1px solid var(--line);background:var
       <h2>Dạng bài toán</h2>
       <p class="note">Chọn dạng bài toán hiển thị, giống mục chọn ở trang chính math.nomzom.lol. Chọn xong, bài học tiếp theo sẽ dùng dạng này.</p>
       <div class="form"><label>Dạng bài toán<select id="mathType">
-<option value="addMix" selected>Add (0–9) + (10–20)</option>
+<option value="findAdd" selected>Find the missing number (sum under 20)</option>
+<option value="addMix">Add (0–9) + (10–20)</option>
 <option value="subMix">Subtract (20–30) − (0–10)</option>
 </select></label></div>
     </div>
@@ -215,6 +216,7 @@ textarea{width:100%;min-height:300px;border:1px solid var(--line);background:var
 'use strict';
 var KEY='behocvui_tv_toan_v1';
 var MATH_TYPES=[
+{id:'findAdd',label:'Find the missing number (sum under 20)',note:'A number + ? = total under 20',op:'+',findMissing:true},
 {id:'addMix',label:'Add (0–9) + (10–20)',note:'A number 0–9 plus a number 10–20',op:'+',aMin:0,aMax:9,bMin:10,bMax:20,swap:true},
 {id:'subMix',label:'Subtract (20–30) − (0–10)',note:'A number 20–30 minus a number 0–10',op:'−',aMin:20,aMax:30,bMin:0,bMax:10}
 ];
@@ -225,7 +227,7 @@ function groupOn(g){ return true; }
 function activeOrder(){ return ['toan']; }
 
 function defaultSettings(){
-  return {ver:2, perSession:20, lessonMin:3, daily:80, perLesson:10, warn1:120, warn2:30, parentMin:60, pin:'1234', motion:true, voiceOn:true, mathType:'addMix'}
+  return {ver:2, perSession:20, lessonMin:3, daily:80, perLesson:10, warn1:120, warn2:30, parentMin:60, pin:'1234', motion:true, voiceOn:true, mathType:'findAdd'}
 }
 
 /* ---------- Giọng đọc Offline (MP3 Hoài My + dự phòng TTS) ---------- */
@@ -339,7 +341,12 @@ function shuffle(a){ a=a.slice(); for(var i=a.length-1;i>0;i--){var j=Math.floor
 
 /* ---------- Sinh câu hỏi ---------- */
 function mathPool(typeId){
-  var found=mathTypeById(typeId), mode=(typeof found.aMin==='number')?found:mathTypeById('addMix'), pool=[], seen={};
+  var found=mathTypeById(typeId), pool=[], seen={};
+  if(found.findMissing){
+    for(var total=2;total<20;total++)for(var a=1;a<total;a++) pool.push({a:a,b:total-a,op:'+',missing:'right'});
+    return shuffle(pool);
+  }
+  var mode=(typeof found.aMin==='number')?found:mathTypeById('findAdd');
   for(var a=mode.aMin;a<=mode.aMax;a++)for(var b=mode.bMin;b<=mode.bMax;b++){
     var key=mode.op==='+'?[a,b].sort(function(x,y){return x-y;}).join(','):a+','+b;
     if(seen[key]) continue; seen[key]=1;
@@ -357,7 +364,7 @@ function mathDistractors(v){
 }
 function makeQuestions(group,n){
   if(group!=='toan') return [];
-  var pool=mathPool(S().mathType||'addMix'), qs=[];
+  var pool=mathPool(S().mathType||'findAdd'), qs=[];
   for(var i=0;i<n&&i<pool.length;i++){
     var p=pool[i], total=p.op==='−'?p.a-p.b:p.a+p.b;
     var correct=p.missing==='left'?p.a:p.missing==='right'?p.b:total;
@@ -585,7 +592,13 @@ function answer(v){
       playClips(['ui_dung_roi'], nextQ);
     }
   } else {
-    L.attempts++; setLMsg('Thử lại nhé');
+    L.attempts++;
+    if(!L.single&&!q.countedWrong){
+      q.countedWrong=true;
+      var extras=extraQuestions(5);
+      if(extras.length){ L.qs=L.qs.concat(extras); setLMsg('Sai rồi! Thêm '+extras.length+' câu nữa nhé'); updateDots(); }
+      else setLMsg('Thử lại nhé');
+    } else setLMsg('Thử lại nhé');
     playClips(['ui_thu_lai']);
     if(L.attempts>=2&&!L.hint){ L.hint=true; var ok=btns.find(function(b){return b.getAttribute('data-v')===q.answer;}); if(ok) ok.style.boxShadow='0 0 0 10px #2C6E69'; }
   }
@@ -597,6 +610,20 @@ function readDone(r){
   setLMsg(r==='tu_lam'?'Đúng rồi!':'Mình cùng đọc nhé');
   var t=document.getElementById('target'); if(t){ t.classList.remove('pop'); void t.offsetWidth; t.classList.add('hop'); }
   playClips(['ui_dung_roi'], nextQ);
+}
+function extraQuestions(n){
+  var L=sim.lesson, used={}, out=[], tries=0;
+  L.qs.forEach(function(q){ used[q.id]=1; });
+  while(out.length<n&&tries<3){
+    tries++;
+    makeQuestions('toan',20).forEach(function(q){ if(out.length<n&&!used[q.id]){ used[q.id]=1; out.push(q); } });
+  }
+  return out;
+}
+function updateDots(){
+  var L=sim.lesson, el=stage.querySelector('.dots'); if(!L||!el) return;
+  var h=''; for(var i=0;i<L.qs.length;i++) h+='<span class="dot'+(i<L.i?' full':'')+(i===L.i?' cur':'')+'"></span>';
+  el.innerHTML=h;
 }
 function record(r){
   var q=curQ(), L=sim.lesson;
@@ -640,7 +667,7 @@ function renderParent(){
           '<span style="font-size:28px;font-weight:800">Cần luyện thêm</span>'+
           '<span style="font-size:40px;font-weight:900;letter-spacing:4px">'+(needList.length?esc(needList.join('  ')):'—')+'</span>'+
           '<span style="color:#4E6466">Bỏ qua: '+c.bo_qua+' · Nghỉ giữa chừng: '+c.nghi+'</span>'+
-          '<span style="color:#4E6466">Dạng bài: '+esc(mathTypeById(S().mathType||'addMix').label)+'</span>'+
+          '<span style="color:#4E6466">Dạng bài: '+esc(mathTypeById(S().mathType||'findAdd').label)+'</span>'+
           (g?'<span style="font-weight:900;color:'+(g.service&&g.youtube?'#2C6E69':'#C9452F')+'">Khóa YouTube: '+(!g.youtube?'không tìm thấy app YouTube':g.service?'đang bật (cấp 1 – Trợ năng)':'CHƯA BẬT – chọn “Bật quyền khóa YouTube”')+'</span>':'')+
         '</div></div></div></div>';
 }
@@ -893,7 +920,7 @@ document.getElementById('resetday').addEventListener('click',function(){ var u=U
 /* ---------- Tab Bài tập (Bài toán) ---------- */
 function renderEditor(){
   var el=document.getElementById('mathTypeCurrent');
-  if(el) el.textContent=mathTypeById(S().mathType||'addMix').label;
+  if(el) el.textContent=mathTypeById(S().mathType||'findAdd').label;
 }
 document.querySelectorAll('[data-try]').forEach(function(b){ b.addEventListener('click',function(){ setTab('sim'); startLesson(b.getAttribute('data-try'),true); }); });
 
@@ -905,7 +932,7 @@ function renderSettings(){
   var pi=document.getElementById('pinInput'), pm=document.getElementById('pinMsg');
   if(pi) pi.value=S().pin;
   if(pm) pm.textContent='';
-  var mt=document.getElementById('mathType'); if(mt) mt.value=S().mathType||'addMix';
+  var mt=document.getElementById('mathType'); if(mt) mt.value=S().mathType||'findAdd';
   document.getElementById('motion').checked=S().motion!==false;
   document.getElementById('voiceOn').checked=S().voiceOn!==false;
 }
